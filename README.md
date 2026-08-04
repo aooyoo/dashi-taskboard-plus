@@ -1,6 +1,17 @@
-# Codex Taskboard
+# Dashi Taskboard Plus
 
-A local-first issue board that runs in a browser and can be embedded in Codex through the standalone CDP launcher or its injection script. The same HTTP API powers the React UI and the `taskctl` CLI used by the bundled Codex Skill.
+A community-enhanced fork of [chuspeeism/dashi-taskboard](https://github.com/chuspeeism/dashi-taskboard). It is a local-first issue board that runs in a browser and can be embedded in Codex through the standalone CDP launcher or its injection script. The same HTTP API powers the React UI and the `taskctl` CLI used by the bundled Codex Skill.
+
+## Fork highlights
+
+- More reliable Codex startup injection by waiting for a usable renderer and ignoring transient overlay renderers.
+- Custom project groups on the project picker, including drag-and-drop project assignment and group ordering.
+- A persistent smart group that shows every project with existing issues.
+- Automatic issue claiming intervals from 5 minutes through 168 hours.
+
+## Upstream and attribution
+
+This fork preserves the upstream Git history and credits the original project and its contributors. Upstream changes remain available from [chuspeeism/dashi-taskboard](https://github.com/chuspeeism/dashi-taskboard). No separate license is added by this fork; usage and redistribution remain subject to the upstream project's licensing terms.
 
 ## Requirements
 

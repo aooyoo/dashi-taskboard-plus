@@ -306,8 +306,18 @@ async function codexTargets(port) {
       target.type === "page" &&
       target.webSocketDebuggerUrl &&
       !target.url?.includes("initialRoute=%2Fglobal-dictation") &&
+      !target.url?.includes("initialRoute=%2Favatar-overlay") &&
       (target.url?.startsWith("app://") || target.title === "Codex"),
   );
+}
+
+async function waitForCodexRenderer(port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if ((await codexTargets(port)).length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Timed out waiting for a Codex renderer target");
 }
 
 function codexDebuggingPorts(preferredPort) {
@@ -1261,6 +1271,8 @@ async function main() {
       codexProcess = launchCodex(options.appPath, options.port);
       await waitUntilReachable(cdpVersionUrl, 30_000);
     }
+
+    await waitForCodexRenderer(options.port, 30_000);
 
     const { source, sourceHash } = await currentInjectionSource();
     const injectedTargets = new Map();

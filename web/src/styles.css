@@ -463,6 +463,7 @@ kbd {
 }
 
 .project-home-heading,
+.project-group-create,
 .project-home-groups,
 .project-grid,
 .project-home-empty {
@@ -491,6 +492,55 @@ kbd {
   font-size: 12px;
 }
 
+.project-group-create {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 18px;
+}
+
+.project-group-create input {
+  width: min(210px, 55vw);
+  height: 30px;
+  padding: 0 9px;
+  border: var(--border-hairline) solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.project-group-create input:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.project-group-create button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: var(--border-hairline) solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--text-primary);
+  color: var(--header-bg);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.project-group-create button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.project-group-create button svg {
+  width: 13px;
+  height: 13px;
+}
+
 .project-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -506,6 +556,20 @@ kbd {
 
 .project-home-group {
   min-width: 0;
+  padding: 10px;
+  margin: -10px;
+  border: var(--border-hairline) solid transparent;
+  border-radius: 10px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.project-home-group.is-drop-target {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.project-home-group.is-order-drop-target {
+  box-shadow: inset 0 2px 0 var(--text-secondary);
 }
 
 .project-group-heading {
@@ -523,9 +587,40 @@ kbd {
   font-weight: 550;
 }
 
-.project-group-heading span {
+.project-group-heading .project-group-count {
   color: var(--text-tertiary);
   font-size: 10px;
+}
+
+.project-group-heading small {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 450;
+}
+
+.project-group-drag-handle {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: -4px 0 -4px -5px;
+  border-radius: 5px;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+.project-group-drag-handle:hover {
+  background: var(--surface-active);
+  color: var(--text-secondary);
+}
+
+.project-group-drag-handle:active {
+  cursor: grabbing;
+}
+
+.project-group-drag-handle svg {
+  width: 13px;
+  height: 13px;
 }
 
 .project-home-group .project-grid {
@@ -539,6 +634,7 @@ kbd {
 }
 
 .project-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -550,6 +646,38 @@ kbd {
   background: var(--surface);
   color: var(--text-primary);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.025);
+}
+
+.project-card.is-dragging {
+  opacity: 0.42;
+}
+
+.project-card-drag-handle {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+.project-card-drag-handle:hover {
+  background: var(--surface-active);
+  color: var(--text-secondary);
+}
+
+.project-card-drag-handle:active {
+  cursor: grabbing;
+}
+
+.project-card-drag-handle svg {
+  width: 14px;
+  height: 14px;
 }
 
 .project-card:hover {
@@ -564,7 +692,7 @@ kbd {
   width: 100%;
   min-width: 0;
   gap: 11px;
-  padding: 12px 13px 9px;
+  padding: 12px 40px 9px 13px;
   border: 0;
   background: transparent;
   color: inherit;

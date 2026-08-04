@@ -11,7 +11,7 @@ import { LinearIcon } from "./LinearIcon";
 
 type AutomationStatus = "ACTIVE" | "PAUSED";
 type AutomationQuotaState = "available" | "blocked" | "unknown" | "unavailable";
-type IntervalMinutes = 5 | 10 | 15 | 30 | 60;
+type IntervalMinutes = 5 | 10 | 15 | 30 | 60 | 360 | 720 | 1440 | 2880 | 4320 | 10080;
 
 interface AutomationOptions {
   enabledByUser: boolean;
@@ -56,6 +56,20 @@ const EFFORT_LABELS: Record<AutomationReasoningEffort, string> = {
   max: "最高",
   ultra: "极高 (ultra)",
 };
+
+const INTERVAL_OPTIONS: Array<{ value: IntervalMinutes; label: string }> = [
+  { value: 5, label: "5 分钟" },
+  { value: 10, label: "10 分钟" },
+  { value: 15, label: "15 分钟" },
+  { value: 30, label: "30 分钟" },
+  { value: 60, label: "60 分钟" },
+  { value: 360, label: "6 小时" },
+  { value: 720, label: "12 小时" },
+  { value: 1440, label: "24 小时" },
+  { value: 2880, label: "48 小时" },
+  { value: 4320, label: "72 小时" },
+  { value: 10080, label: "168 小时" },
+];
 
 export function ProjectAutomationMenu({
   automation,
@@ -215,7 +229,9 @@ export function ProjectAutomationMenu({
             intervalMinutes: Number(event.target.value) as IntervalMinutes,
           })}
         >
-          {[5, 10, 15, 30, 60].map((minutes) => <option key={minutes} value={minutes}>{minutes} 分钟</option>)}
+          {INTERVAL_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
         </select>
       </label>
       <label className="project-automation-field">

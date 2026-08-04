@@ -116,6 +116,21 @@ interface ProjectChoice {
   persisted: boolean;
 }
 
+interface ProjectGroup {
+  id: string;
+  name: string;
+}
+
+interface ProjectGrouping {
+  groups: ProjectGroup[];
+  assignments: Record<string, string>;
+}
+
+interface ProjectHomeGroup extends ProjectGroup {
+  kind: "smart" | "custom" | "ungrouped";
+  projects: ProjectChoice[];
+}
+
 interface UndoOperation {
   id: number;
   message: string;
@@ -130,7 +145,7 @@ interface UndoNotice {
 type ColumnVisibilityByProject = Record<string, Partial<Record<TaskStatus, boolean>>>;
 type ProjectAutomationStatus = "ACTIVE" | "PAUSED";
 type AutomationQuotaState = "available" | "blocked" | "unknown" | "unavailable";
-type AutomationIntervalMinutes = 5 | 10 | 15 | 30 | 60;
+type AutomationIntervalMinutes = 5 | 10 | 15 | 30 | 60 | 360 | 720 | 1440 | 2880 | 4320 | 10080;
 
 interface AutomationQuotaStatus {
   state: AutomationQuotaState;
@@ -193,6 +208,9 @@ const DEFAULT_USER_ACTOR: ActorIdentity = {
 
 const LAST_PROJECT_KEY = "taskboard.lastProjectId";
 const FAVORITE_PROJECTS_KEY = "taskboard.favoriteProjectIds";
+const PROJECT_GROUPING_KEY = "taskboard.projectGrouping.v1";
+const PROJECTS_WITH_ISSUES_ID = "with-issues";
+const UNGROUPED_PROJECTS_ID = "ungrouped";
 const DEVICE_WORKSPACE_PATHS_KEY = "taskboard.deviceWorkspacePaths.v1";
 const SHOW_EMPTY_COLUMNS_KEY = "taskboard.showEmptyColumns.v1";
 const COLUMN_VISIBILITY_KEY = "taskboard.columnVisibility.v1";
@@ -239,6 +257,34 @@ function readFavoriteProjectIds(): Set<string> {
     return new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
   } catch {
     return new Set();
+  }
+}
+
+function readProjectGrouping(): ProjectGrouping {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(PROJECT_GROUPING_KEY) ?? "{}");
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return { groups: [], assignments: {} };
+    }
+    const candidate = value as Partial<ProjectGrouping>;
+    const groups = Array.isArray(candidate.groups)
+      ? candidate.groups.filter((group): group is ProjectGroup => (
+          Boolean(group)
+          && typeof group === "object"
+          && typeof group.id === "string"
+          && typeof group.name === "string"
+        ))
+      : [];
+    const assignments = candidate.assignments
+      && typeof candidate.assignments === "object"
+      && !Array.isArray(candidate.assignments)
+      ? Object.fromEntries(Object.entries(candidate.assignments).filter((entry): entry is [string, string] => (
+          typeof entry[1] === "string"
+        )))
+      : {};
+    return { groups, assignments };
+  } catch {
+    return { groups: [], assignments: {} };
   }
 }
 
@@ -331,11 +377,21 @@ function isAutomationHostPolicy(
 }
 
 function isAutomationIntervalMinutes(value: unknown): value is AutomationIntervalMinutes {
-  return value === 5 || value === 10 || value === 15 || value === 30 || value === 60;
+  return value === 5
+    || value === 10
+    || value === 15
+    || value === 30
+    || value === 60
+    || value === 360
+    || value === 720
+    || value === 1440
+    || value === 2880
+    || value === 4320
+    || value === 10080;
 }
 
 function intervalMinutesFromRrule(value: string): AutomationIntervalMinutes | null {
-  const match = /^RRULE:FREQ=MINUTELY;INTERVAL=(5|10|15|30|60)$/.exec(value);
+  const match = /^RRULE:FREQ=MINUTELY;INTERVAL=(5|10|15|30|60|360|720|1440|2880|4320|10080)$/.exec(value);
   return match ? Number(match[1]) as AutomationIntervalMinutes : null;
 }
 
@@ -571,6 +627,12 @@ export function App() {
   const [openingThreadTaskId, setOpeningThreadTaskId] = useState<string | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [favoriteProjectIds, setFavoriteProjectIds] = useState(readFavoriteProjectIds);
+  const [projectGrouping, setProjectGrouping] = useState(readProjectGrouping);
+  const [newProjectGroupName, setNewProjectGroupName] = useState("");
+  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+  const [projectGroupDropTargetId, setProjectGroupDropTargetId] = useState<string | null>(null);
+  const [draggedProjectGroupId, setDraggedProjectGroupId] = useState<string | null>(null);
+  const [projectGroupOrderDropTargetId, setProjectGroupOrderDropTargetId] = useState<string | null>(null);
   const [deviceWorkspacePaths, setDeviceWorkspacePaths] = useState(readDeviceWorkspacePaths);
   const [projectAutomations, setProjectAutomations] = useState(readProjectAutomations);
   const [automationPending, setAutomationPending] = useState(false);
@@ -696,14 +758,31 @@ export function App() {
       Number(favoriteProjectIds.has(right.id)) - Number(favoriteProjectIds.has(left.id))
     ));
   }, [favoriteProjectIds, hostContext?.projects, projects]);
-  const projectsWithIssues = useMemo(
-    () => projectChoices.filter((project) => project.issueCount > 0),
-    [projectChoices],
-  );
-  const projectsWithoutIssues = useMemo(
-    () => projectChoices.filter((project) => project.issueCount === 0),
-    [projectChoices],
-  );
+  const projectHomeGroups = useMemo<ProjectHomeGroup[]>(() => {
+    const validGroupIds = new Set(projectGrouping.groups.map((group) => group.id));
+    return [
+      {
+        id: PROJECTS_WITH_ISSUES_ID,
+        name: "已有议题",
+        kind: "smart",
+        projects: projectChoices.filter((project) => project.issueCount > 0),
+      },
+      ...projectGrouping.groups.map((group) => ({
+        ...group,
+        kind: "custom" as const,
+        projects: projectChoices.filter((project) => projectGrouping.assignments[project.id] === group.id),
+      })),
+      {
+        id: UNGROUPED_PROJECTS_ID,
+        name: "未分组",
+        kind: "ungrouped",
+        projects: projectChoices.filter((project) => {
+          const groupId = projectGrouping.assignments[project.id];
+          return !groupId || !validGroupIds.has(groupId);
+        }),
+      },
+    ];
+  }, [projectChoices, projectGrouping]);
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
   const writeProjectAutomation = useCallback((
@@ -1775,6 +1854,60 @@ export function App() {
     setAnnouncement(`${selectedProject?.name ?? "项目"}${shouldFavorite ? "已收藏。" : "已取消收藏。"}`);
   }
 
+  function createProjectGroup() {
+    const name = newProjectGroupName.trim();
+    if (!name) return;
+    const group: ProjectGroup = { id: crypto.randomUUID(), name };
+    setProjectGrouping((current) => {
+      const next = { ...current, groups: [...current.groups, group] };
+      window.localStorage.setItem(PROJECT_GROUPING_KEY, JSON.stringify(next));
+      return next;
+    });
+    setNewProjectGroupName("");
+    setAnnouncement(`已创建分组“${name}”。`);
+  }
+
+  function moveProjectToGroup(projectId: string, groupId: string) {
+    const project = projectChoices.find((candidate) => candidate.id === projectId);
+    const destinationName = groupId === UNGROUPED_PROJECTS_ID
+      ? "未分组"
+      : projectGrouping.groups.find((group) => group.id === groupId)?.name;
+    if (!project || !destinationName) return;
+
+    setProjectGrouping((current) => {
+      const assignments = { ...current.assignments };
+      if (groupId === UNGROUPED_PROJECTS_ID) delete assignments[projectId];
+      else assignments[projectId] = groupId;
+      const next = { ...current, assignments };
+      window.localStorage.setItem(PROJECT_GROUPING_KEY, JSON.stringify(next));
+      return next;
+    });
+    setDraggedProjectId(null);
+    setProjectGroupDropTargetId(null);
+    setAnnouncement(`已将“${project.name}”移到“${destinationName}”。`);
+  }
+
+  function moveProjectGroup(groupId: string, targetGroupId: string) {
+    if (groupId === targetGroupId) return;
+    const groupName = projectGrouping.groups.find((group) => group.id === groupId)?.name;
+    if (!groupName) return;
+
+    setProjectGrouping((current) => {
+      const sourceIndex = current.groups.findIndex((group) => group.id === groupId);
+      const targetIndex = current.groups.findIndex((group) => group.id === targetGroupId);
+      if (sourceIndex < 0 || targetIndex < 0) return current;
+      const groups = [...current.groups];
+      const [movedGroup] = groups.splice(sourceIndex, 1);
+      groups.splice(targetIndex, 0, movedGroup);
+      const next = { ...current, groups };
+      window.localStorage.setItem(PROJECT_GROUPING_KEY, JSON.stringify(next));
+      return next;
+    });
+    setDraggedProjectGroupId(null);
+    setProjectGroupOrderDropTargetId(null);
+    setAnnouncement(`已调整分组“${groupName}”的顺序。`);
+  }
+
   async function selectProject(choice: ProjectChoice) {
     if (openingProjectId) return;
     setOpeningProjectId(choice.id);
@@ -2100,25 +2233,123 @@ export function App() {
               <h1>选择项目</h1>
               <p>从 Codex 项目开始，或继续使用之前保存的项目。</p>
             </div>
+            <form
+              className="project-group-create"
+              onSubmit={(event) => {
+                event.preventDefault();
+                createProjectGroup();
+              }}
+            >
+              <input
+                type="text"
+                value={newProjectGroupName}
+                placeholder="新分组名称"
+                aria-label="新分组名称"
+                onChange={(event) => setNewProjectGroupName(event.currentTarget.value)}
+              />
+              <button type="submit" disabled={!newProjectGroupName.trim()}>
+                <LinearIcon name="plus" />
+                新建分组
+              </button>
+            </form>
             {projectsLoading ? (
               <div className="project-grid project-grid-loading" aria-label="正在加载项目" aria-busy="true">
                 <span /><span /><span />
               </div>
             ) : projectChoices.length > 0 ? (
               <div className="project-home-groups">
-                {[
-                  { id: "with-issues", title: "已有议题", projects: projectsWithIssues },
-                  { id: "without-issues", title: "尚未添加议题", projects: projectsWithoutIssues },
-                ].map((group) => (
-                  <section className="project-home-group" key={group.id} aria-labelledby={`project-group-${group.id}`}>
+                {projectHomeGroups.map((group) => (
+                  <section
+                    className={`project-home-group${group.kind === "smart" ? " is-smart-group" : ""}${projectGroupDropTargetId === group.id ? " is-drop-target" : ""}${projectGroupOrderDropTargetId === group.id ? " is-order-drop-target" : ""}`}
+                    key={group.id}
+                    aria-labelledby={`project-group-${group.id}`}
+                    onDragOver={(event) => {
+                      if (
+                        group.kind === "custom"
+                        && event.dataTransfer.types.includes("application/x-taskboard-project-group")
+                      ) {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        setProjectGroupOrderDropTargetId(group.id);
+                        return;
+                      }
+                      if (
+                        group.kind !== "smart"
+                        && event.dataTransfer.types.includes("application/x-taskboard-project")
+                      ) {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        setProjectGroupDropTargetId(group.id);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const projectGroupId = event.dataTransfer.getData("application/x-taskboard-project-group")
+                        || draggedProjectGroupId;
+                      if (group.kind === "custom" && projectGroupId) {
+                        moveProjectGroup(projectGroupId, group.id);
+                        return;
+                      }
+                      if (group.kind === "smart") return;
+                      const projectId = event.dataTransfer.getData("application/x-taskboard-project")
+                        || draggedProjectId;
+                      if (projectId) moveProjectToGroup(projectId, group.id);
+                    }}
+                  >
                     <div className="project-group-heading">
-                      <h2 id={`project-group-${group.id}`}>{group.title}</h2>
-                      <span>{group.projects.length}</span>
+                      {group.kind === "custom" && (
+                        <span
+                          className="project-group-drag-handle"
+                          draggable
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`拖动分组 ${group.name} 调整顺序`}
+                          title="拖动调整分组顺序"
+                          onDragStart={(event) => {
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData("text/plain", group.id);
+                            event.dataTransfer.setData("application/x-taskboard-project-group", group.id);
+                            setDraggedProjectGroupId(group.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedProjectGroupId(null);
+                            setProjectGroupOrderDropTargetId(null);
+                          }}
+                        >
+                          <LinearIcon name="more" />
+                        </span>
+                      )}
+                      <h2 id={`project-group-${group.id}`}>{group.name}</h2>
+                      {group.kind === "smart" && <small>自动筛选</small>}
+                      <span className="project-group-count">{group.projects.length}</span>
                     </div>
                     {group.projects.length > 0 ? (
                       <div className="project-grid">
                         {group.projects.map((project) => (
-                          <div className="project-card" key={project.id}>
+                          <div
+                            className={`project-card${draggedProjectId === project.id ? " is-dragging" : ""}`}
+                            key={project.id}
+                          >
+                            <span
+                              className="project-card-drag-handle"
+                              draggable
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`拖动 ${project.name} 到其他分组`}
+                              title="拖动到其他分组"
+                              onDragStart={(event) => {
+                                event.dataTransfer.effectAllowed = "move";
+                                event.dataTransfer.setData("text/plain", project.id);
+                                event.dataTransfer.setData("application/x-taskboard-project", project.id);
+                                setDraggedProjectId(project.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedProjectId(null);
+                                setProjectGroupDropTargetId(null);
+                              }}
+                            >
+                              <LinearIcon name="more" />
+                            </span>
                             <button
                               className="project-card-open"
                               type="button"
@@ -2158,7 +2389,9 @@ export function App() {
                         ))}
                       </div>
                     ) : (
-                      <p className="project-group-empty">暂无项目</p>
+                      <p className="project-group-empty">
+                        {draggedProjectId ? "松开以移动到此分组" : "暂无项目"}
+                      </p>
                     )}
                   </section>
                 ))}
