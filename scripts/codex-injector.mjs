@@ -1106,9 +1106,10 @@ async function injectTarget(
     cdp.on("Page.loadEventFired", () => (
       publishInjectionScriptIdentifier(cdp, scriptIdentifier)
     ));
-    const reloaded = cdp.waitFor("Page.loadEventFired", 15_000);
-    await cdp.send("Page.reload");
-    await reloaded;
+    const navigated = cdp.waitFor("Page.loadEventFired", 15_000);
+    const navigation = await cdp.send("Page.navigate", { url: target.url });
+    if (navigation.errorText) throw new Error(navigation.errorText);
+    await navigated;
     await evaluateInjectionSource(cdp, source);
     await publishInjectionScriptIdentifier(cdp, scriptIdentifier);
     if (keepAlive) await publishHostHeartbeat(cdp, startupToken);
