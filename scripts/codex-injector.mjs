@@ -184,8 +184,16 @@ function createTaskboardSupervisor({ detached }) {
   return { ensure, stop };
 }
 
-function codexIsRunning() {
-  return spawnSync("/usr/bin/pgrep", ["-x", "ChatGPT"], { stdio: "ignore" }).status === 0;
+function codexIsRunning(appPath) {
+  const processes = spawnSync("/bin/ps", ["-axo", "command="], {
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  if (processes.status !== 0) return false;
+  const executableDirectory = `${path.join(appPath, "Contents", "MacOS")}${path.sep}`;
+  return processes.stdout.split("\n").some((command) => (
+    command.trimStart().startsWith(executableDirectory)
+  ));
 }
 
 function launchCodex(appPath, port) {
@@ -1106,6 +1114,14 @@ async function injectTarget(
     cdp.on("Page.loadEventFired", () => (
       publishInjectionScriptIdentifier(cdp, scriptIdentifier)
     ));
+    const rendererAge = await cdp.send("Runtime.evaluate", {
+      expression: "performance.now()",
+      returnByValue: true,
+    });
+    const rendererSettleDelay = Math.max(0, 5_000 - Number(rendererAge.result.value || 0));
+    if (rendererSettleDelay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, rendererSettleDelay));
+    }
     const navigated = cdp.waitFor("Page.loadEventFired", 15_000);
     const navigation = await cdp.send("Page.navigate", { url: target.url });
     if (navigation.errorText) throw new Error(navigation.errorText);
@@ -1259,7 +1275,7 @@ async function main() {
       if (!options.launch) {
         throw new Error(`Codex CDP is not listening on 127.0.0.1:${options.port}`);
       }
-      if (codexIsRunning()) {
+      if (codexIsRunning(options.appPath)) {
         throw new Error(
           "Codex is already running without this CDP port. Quit Codex completely, then run this command again.",
         );
